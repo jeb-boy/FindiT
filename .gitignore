@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+**/bin/
+**/obj/
+
+# Environment & secrets
+.env
+.env.local
+**/appsettings.Development.json
+**/appsettings.*.local.json
+
+# Build
+frontend/dist/
+*.user
+*.suo
+.vs/
+.idea/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Uploads (keep folder)
+backend/wwwroot/uploads/*
+!backend/wwwroot/uploads/.gitkeep
