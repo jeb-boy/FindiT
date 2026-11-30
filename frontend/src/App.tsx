@@ -1,8 +1,9 @@
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Search, Plus, LayoutDashboard, PackageSearch, ClipboardList, Bell, MapPin,
   CalendarDays, ArrowUpRight, X, Menu, LogOut, CheckCircle2, XCircle,
-  Image as ImageIcon, QrCode, Users, BarChart3, Download, Filter
+  Image as ImageIcon, QrCode, Users, BarChart3, Download, Filter, Pencil, Trash2
 } from "lucide-react";
 import { api } from "./api";
 import type {
@@ -364,7 +365,7 @@ function StudentDashboard({ user, onLogout }: { user: SessionUser; onLogout: () 
                 </div>
                 <div className="form-row">
                   <label>Location
-                    <select value={form.location} onChange={e => {
+                    <select required value={form.location} onChange={e => {
                       const loc = locations.find(l => l.name === e.target.value);
                       setForm({ ...form, location: e.target.value, latitude: loc?.latitude ?? null, longitude: loc?.longitude ?? null });
                     }}>
@@ -454,7 +455,6 @@ function StudentDashboard({ user, onLogout }: { user: SessionUser; onLogout: () 
         </div>
       </div>
 
-      {/* Item detail / claim modal */}
       {selectedItem && (
         <div className="modal-backdrop" onClick={() => { setSelectedItem(null); setShowClaim(false); }}>
           <div className="modal" onClick={e => e.stopPropagation()}>
@@ -469,7 +469,7 @@ function StudentDashboard({ user, onLogout }: { user: SessionUser; onLogout: () 
               <div>Category: {selectedItem.category?.name || "—"}</div>
               <div>Reporter: {selectedItem.reporterName}</div>
             </div>
-            {selectedItem.type === "Found" && selectedItem.status === "Pending" || selectedItem.status === "Approved" ? (
+            {(selectedItem.type === "Found" && selectedItem.status === "Pending") || selectedItem.status === "Approved" ? (
               !showClaim ? (
                 <button className="primary-btn" onClick={() => setShowClaim(true)}>Claim this item</button>
               ) : (
@@ -493,6 +493,7 @@ function AdminDashboard({ user, onLogout }: { user: SessionUser; onLogout: () =>
   const [tab, setTab] = useState<"overview" | "claims" | "items" | "users" | "analytics" | "activity">("overview");
   const [claims, setClaims] = useState<Claim[]>([]);
   const [items, setItems] = useState<Item[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [analytics, setAnalytics] = useState<any>(null);
   const [users, setUsers] = useState<any[]>([]);
   const [activity, setActivity] = useState<any[]>([]);
@@ -500,16 +501,32 @@ function AdminDashboard({ user, onLogout }: { user: SessionUser; onLogout: () =>
   const [mobileNav, setMobileNav] = useState(false);
   const [qrCode, setQrCode] = useState("");
 
+  const [showItemForm, setShowItemForm] = useState(false);
+  const [editingItem, setEditingItem] = useState<Item | null>(null);
+  const [savingItem, setSavingItem] = useState(false);
+
+  const [itemForm, setItemForm] = useState({
+    title: "",
+    description: "",
+    type: "Lost" as ItemType,
+    location: "",
+    dateOccurred: new Date().toISOString().slice(0, 10),
+    categoryId: 0,
+    contactInfo: ""
+  });
+
   const load = useCallback(async () => {
     try {
-      const [c, i, a] = await Promise.all([
+      const [c, i, a, cat] = await Promise.all([
         api.get<Claim[]>("/admin/claims"),
         api.get<PagedItems>("/items", { params: { pageSize: 50 } }),
-        api.get("/admin/analytics")
+        api.get("/admin/analytics"),
+        api.get<Category[]>("/categories")
       ]);
       setClaims(c.data);
       setItems(i.data.items);
       setAnalytics(a.data);
+      setCategories(cat.data);
       setMessage("");
     } catch {
       setMessage("Unable to load admin data.");
@@ -522,6 +539,7 @@ function AdminDashboard({ user, onLogout }: { user: SessionUser; onLogout: () =>
     const { data } = await api.get("/admin/users");
     setUsers(data);
   }
+
   async function loadActivity() {
     const { data } = await api.get("/admin/activity");
     setActivity(data.items);
@@ -531,6 +549,86 @@ function AdminDashboard({ user, onLogout }: { user: SessionUser; onLogout: () =>
     if (tab === "users") void loadUsers();
     if (tab === "activity") void loadActivity();
   }, [tab]);
+
+  function openNewItemForm() {
+    setEditingItem(null);
+    setItemForm({
+      title: "",
+      description: "",
+      type: "Lost",
+      location: "",
+      dateOccurred: new Date().toISOString().slice(0, 10),
+      categoryId: categories[0]?.id ?? 0,
+      contactInfo: ""
+    });
+    setShowItemForm(true);
+    setMessage("");
+  }
+
+  function openEditItemForm(item: Item) {
+    setEditingItem(item);
+    setItemForm({
+      title: item.title,
+      description: item.description,
+      type: item.type,
+      location: item.location,
+      dateOccurred: new Date(item.dateOccurred).toISOString().slice(0, 10),
+      categoryId: item.categoryId,
+      contactInfo: item.contactInfo || ""
+    });
+    setShowItemForm(true);
+    setMessage("");
+  }
+
+  async function saveItem(e: React.FormEvent) {
+    e.preventDefault();
+
+    if (!itemForm.categoryId) {
+      setMessage("Please select a category.");
+      return;
+    }
+
+    setSavingItem(true);
+    setMessage("");
+
+    try {
+      const payload = {
+        ...itemForm,
+        dateOccurred: new Date(itemForm.dateOccurred).toISOString(),
+        reporterName: user.fullName,
+        reporterEmail: user.email
+      };
+
+      if (editingItem) {
+        await api.put(`/items/${editingItem.id}`, payload);
+        setMessage("Item updated successfully.");
+      } else {
+        await api.post("/items", payload);
+        setMessage("Item added successfully.");
+      }
+
+      setShowItemForm(false);
+      setEditingItem(null);
+      await load();
+    } catch (err: any) {
+      setMessage(err.response?.data?.message || "Unable to save item. Please check the form and try again.");
+    } finally {
+      setSavingItem(false);
+    }
+  }
+
+  async function deleteItem(item: Item) {
+    const confirmed = window.confirm(`Are you sure you want to delete "${item.title}"?`);
+    if (!confirmed) return;
+
+    try {
+      await api.delete(`/items/${item.id}`);
+      setMessage("Item deleted successfully.");
+      await load();
+    } catch (err: any) {
+      setMessage(err.response?.data?.message || "Unable to delete item.");
+    }
+  }
 
   async function updateClaim(id: number, status: ClaimStatus) {
     try {
@@ -555,12 +653,17 @@ function AdminDashboard({ user, onLogout }: { user: SessionUser; onLogout: () =>
   }
 
   async function exportCsv() {
-    const res = await api.get("/admin/export/csv", { responseType: "blob" });
-    const url = URL.createObjectURL(res.data);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "findit-items.csv";
-    a.click();
+    try {
+      const res = await api.get("/admin/export/csv", { responseType: "blob" });
+      const url = URL.createObjectURL(res.data);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "findit-items.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      setMessage("Unable to export CSV.");
+    }
   }
 
   return (
@@ -595,6 +698,7 @@ function AdminDashboard({ user, onLogout }: { user: SessionUser; onLogout: () =>
             <button className="icon-btn" title="Export CSV" onClick={exportCsv}><Download size={18} /></button>
           </div>
         </header>
+
         <div className="content">
           {message && <div className="notice">{message}<button onClick={() => setMessage("")}><X size={14} /></button></div>}
 
@@ -651,10 +755,127 @@ function AdminDashboard({ user, onLogout }: { user: SessionUser; onLogout: () =>
 
           {tab === "items" && (
             <section className="items-section">
-              <div className="section-heading"><h2>All reports</h2></div>
+              <div className="section-heading">
+                <h2>All reports</h2>
+                <button className="primary-btn" onClick={openNewItemForm}>
+                  <Plus size={16} /> Add Item
+                </button>
+              </div>
+
+              {showItemForm && (
+                <form className="report-form" onSubmit={saveItem}>
+                  <div className="section-heading">
+                    <h2>{editingItem ? "Edit item" : "Add new item"}</h2>
+                    <button type="button" className="icon-btn" onClick={() => setShowItemForm(false)}>
+                      <X size={18} />
+                    </button>
+                  </div>
+
+                  <div className="form-row">
+                    <label>
+                      Title
+                      <input
+                        required
+                        value={itemForm.title}
+                        onChange={e => setItemForm({ ...itemForm, title: e.target.value })}
+                        placeholder="e.g. Black wallet"
+                      />
+                    </label>
+                    <label>
+                      Type
+                      <select
+                        value={itemForm.type}
+                        onChange={e => setItemForm({ ...itemForm, type: e.target.value as ItemType })}
+                      >
+                        <option value="Lost">Lost</option>
+                        <option value="Found">Found</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <label>
+                    Description
+                    <textarea
+                      required
+                      rows={3}
+                      value={itemForm.description}
+                      onChange={e => setItemForm({ ...itemForm, description: e.target.value })}
+                      placeholder="Describe the item..."
+                    />
+                  </label>
+
+                  <div className="form-row">
+                    <label>
+                      Category
+                      <select
+                        required
+                        value={itemForm.categoryId}
+                        onChange={e => setItemForm({ ...itemForm, categoryId: Number(e.target.value) })}
+                      >
+                        <option value={0}>Select category</option>
+                        {categories.map(c => (
+                          <option key={c.id} value={c.id}>{c.name}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      Date
+                      <input
+                        required
+                        type="date"
+                        value={itemForm.dateOccurred}
+                        onChange={e => setItemForm({ ...itemForm, dateOccurred: e.target.value })}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="form-row">
+                    <label>
+                      Location
+                      <input
+                        required
+                        value={itemForm.location}
+                        onChange={e => setItemForm({ ...itemForm, location: e.target.value })}
+                        placeholder="e.g. Library"
+                      />
+                    </label>
+                    <label>
+                      Contact information
+                      <input
+                        value={itemForm.contactInfo}
+                        onChange={e => setItemForm({ ...itemForm, contactInfo: e.target.value })}
+                        placeholder="Phone or email (optional)"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="form-row">
+                    <button className="primary-btn" type="submit" disabled={savingItem}>
+                      {savingItem ? "Saving..." : editingItem ? "Save Changes" : "Add Item"}
+                    </button>
+                    <button
+                      className="text-btn"
+                      type="button"
+                      onClick={() => { setShowItemForm(false); setEditingItem(null); }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>Title</th><th>Type</th><th>Location</th><th>Reporter</th><th>Status</th></tr></thead>
+                  <thead>
+                    <tr>
+                      <th>Title</th>
+                      <th>Type</th>
+                      <th>Location</th>
+                      <th>Reporter</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
                   <tbody>
                     {items.map(i => (
                       <tr key={i.id}>
@@ -663,8 +884,19 @@ function AdminDashboard({ user, onLogout }: { user: SessionUser; onLogout: () =>
                         <td>{i.location}</td>
                         <td>{i.reporterName}</td>
                         <td><StatusBadge status={i.status} /></td>
+                        <td className="actions">
+                          <button className="icon-btn" title="Edit item" onClick={() => openEditItemForm(i)}>
+                            <Pencil size={16} />
+                          </button>
+                          <button className="icon-danger" title="Delete item" onClick={() => void deleteItem(i)}>
+                            <Trash2 size={16} />
+                          </button>
+                        </td>
                       </tr>
                     ))}
+                    {items.length === 0 && (
+                      <tr><td colSpan={6}>No reports found.</td></tr>
+                    )}
                   </tbody>
                 </table>
               </div>

@@ -1,0 +1,7 @@
+**/bin/
+**/obj/
+.vs/
+.git/
+appsettings.Development.json
+appsettings.*.local.json
+wwwroot/uploads/

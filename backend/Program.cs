@@ -13,10 +13,17 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Controllers & JSON
 builder.Services.AddControllers()
-    .AddJsonOptions(o =>
+    .AddJsonOptions(options =>
     {
-        o.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
-        o.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+        options.JsonSerializerOptions.PropertyNamingPolicy =
+            System.Text.Json.JsonNamingPolicy.CamelCase;
+
+        options.JsonSerializerOptions.ReferenceHandler =
+            System.Text.Json.Serialization.ReferenceHandler.IgnoreCycles;
+
+        options.JsonSerializerOptions.Converters.Add(
+            new System.Text.Json.Serialization.JsonStringEnumConverter()
+        );
     });
 
 // JWT
@@ -157,7 +164,29 @@ using (var scope = app.Services.CreateScope())
             await db.SaveChangesAsync();
             logger.LogInformation("Seeded administrator account.");
         }
+// One-time admin password reset
+if (config.GetValue<bool>("Admin:ResetPassword"))
+{
+    var existingAdmin = await db.Users
+        .FirstOrDefaultAsync(x => x.Email == adminEmail);
 
+    if (existingAdmin != null)
+    {
+        existingAdmin.PasswordHash =
+            BCrypt.Net.BCrypt.HashPassword(adminPassword);
+
+        existingAdmin.Role = "Admin";
+        existingAdmin.IsActive = true;
+
+        await db.SaveChangesAsync();
+
+        logger.LogInformation("Administrator password reset successfully.");
+    }
+    else
+    {
+        logger.LogWarning("Admin account not found. Password was not reset.");
+    }
+}
         // Seed categories
         if (!await db.Categories.AnyAsync())
         {
